@@ -3,6 +3,523 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>리치 지게차 2D 시험코스 시뮬레이터 (모바일 핸들 지원)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      background: #1a1d24;
+      color: #f0f4f8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 12px;
+      gap: 10px;
+      touch-action: manipulation;
+    }
+    .header {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .header h1 { font-size: 1.1rem; color: #fbbf24; }
+    .hud {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: #252a34;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      border: 1px solid #374151;
+    }
+    .hud span b { color: #38bdf8; }
+    .hud .danger b { color: #f87171; }
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 960px;
+      border: 2px solid #374151;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #2c313c;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 960 / 580;
+    }
+    .status-banner {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(16, 185, 129, 0.94);
+      color: #064e3b;
+      font-weight: bold;
+      padding: 8px 18px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      display: none;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .touch-deck {
+      width: 100%;
+      max-width: 960px;
+      background: #252a34;
+      border: 1px solid #374151;
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: grid;
+      grid-template-columns: 150px 1fr 150px;
+      align-items: center;
+      gap: 16px;
+      touch-action: none;
+    }
+    .wheel-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .wheel {
+      width: 128px;
+      height: 128px;
+      border-radius: 50%;
+      border: 10px solid #fbbf24;
+      background: radial-gradient(circle at center, #1f2937 0%, #1f2937 42%, #374151 43%, #374151 100%);
+      position: relative;
+      box-shadow: inset 0 0 12px rgba(0,0,0,0.6), 0 6px 16px rgba(0,0,0,0.35);
+      touch-action: none;
+      user-select: none;
+    }
+    .wheel::before {
+      content: "";
+      position: absolute;
+      width: 100%;
+      height: 10px;
+      background: #fbbf24;
+      top: 50%;
+      left: 0;
+      transform: translateY(-50%);
+      border-radius: 4px;
+    }
+    .wheel::after {
+      content: "▲";
+      position: absolute;
+      top: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: #38bdf8;
+      font-size: 12px;
+    }
+    .wheel-label {
+      font-size: 0.78rem;
+      color: #cbd5e1;
+    }
+    .center-pad {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .pedal-row, .reach-row {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      justify-content: center;
+    }
+    .pad-btn {
+      flex: 1;
+      max-width: 150px;
+      height: 52px;
+      border-radius: 10px;
+      border: 1px solid #4b5563;
+      background: #111827;
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 0.92rem;
+      user-select: none;
+      touch-action: none;
+    }
+    .pad-btn.active, .pad-btn:active {
+      background: #fbbf24;
+      color: #111827;
+      border-color: #fbbf24;
+    }
+    .right-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .action-btn {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #4b5563;
+      background: #374151;
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .action-btn.primary {
+      background: #fbbf24;
+      color: #111827;
+      border-color: #fbbf24;
+    }
+    .pc-hint {
+      width: 100%;
+      max-width: 960px;
+      font-size: 0.8rem;
+      color: #94a3b8;
+      text-align: center;
+    }
+    @media (max-width: 680px) {
+      .touch-deck {
+        grid-template-columns: 1fr 1fr;
+        padding: 12px;
+      }
+      .wheel-box { grid-column: 1; }
+      .right-actions { grid-column: 2; }
+      .center-pad { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <h1>🚜 리치 지게차 2D 시험코스 (모바일 핸들)</h1>
+    <div class="hud">
+      <span>후륜각: <b id="ui-steer">0°</b></span>
+      <span>리치: <b id="ui-reach">0%</b></span>
+      <span>속도: <b id="ui-speed">0.0</b></span>
+      <span class="danger">충돌: <b id="ui-hits">0</b>회</span>
+      <span>시간: <b id="ui-time">0.0s</b></span>
+    </div>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="game" width="960" height="580"></canvas>
+    <div id="clear-banner" class="status-banner">🎉 코스 완주! 리셋으로 다시 도전하세요.</div>
+  </div>
+
+  <div class="touch-deck">
+    <div class="wheel-box">
+      <div id="steering-wheel" class="wheel" aria-label="가상 핸들"></div>
+      <div class="wheel-label">핸들 드래그 (후륜 조향)</div>
+    </div>
+
+    <div class="center-pad">
+      <div class="pedal-row">
+        <button id="btn-fwd" class="pad-btn" type="button">전진 (↑)</button>
+        <button id="btn-rev" class="pad-btn" type="button">후진 (↓)</button>
+      </div>
+      <div class="reach-row">
+        <button id="btn-reach-out" class="pad-btn" type="button">리치 전진 (W)</button>
+        <button id="btn-reach-in" class="pad-btn" type="button">리치 후진 (S)</button>
+      </div>
+    </div>
+
+    <div class="right-actions">
+      <button id="btn-center" class="action-btn" type="button">핸들 정렬 (0°)</button>
+      <button id="btn-reset" class="action-btn primary" type="button">코스 리셋 (R)</button>
+    </div>
+  </div>
+
+  <div class="pc-hint">
+    PC 키보드도 지원: 방향키(주행/조향), W/S(리치), C(핸들 정렬), R(리셋)
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const uiSteer = document.getElementById("ui-steer");
+    const uiReach = document.getElementById("ui-reach");
+    const uiSpeed = document.getElementById("ui-speed");
+    const uiHits = document.getElementById("ui-hits");
+    const uiTime = document.getElementById("ui-time");
+    const clearBanner = document.getElementById("clear-banner");
+
+    const keys = {};
+    const touchState = { fwd: false, rev: false, reachOut: false, reachIn: false };
+
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+      if (e.code === "KeyR") resetGame();
+      if (e.code === "KeyC") setSteerDeg(0);
+    });
+    window.addEventListener("keyup", (e) => (keys[e.code] = false));
+
+    function bindHoldButton(id, prop) {
+      const el = document.getElementById(id);
+      const down = (e) => { e.preventDefault(); touchState[prop] = true; el.classList.add("active"); };
+      const up = (e) => { e.preventDefault(); touchState[prop] = false; el.classList.remove("active"); };
+      el.addEventListener("pointerdown", down);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+      el.addEventListener("pointerleave", up);
+    }
+    bindHoldButton("btn-fwd", "fwd");
+    bindHoldButton("btn-rev", "rev");
+    bindHoldButton("btn-reach-out", "reachOut");
+    bindHoldButton("btn-reach-in", "reachIn");
+
+    // 가상 스티어링 휠 제어 (손을 떼도 현재 각도 유지)
+    const wheelEl = document.getElementById("steering-wheel");
+    let wheelActivePointerId = null;
+    let lastPointerAngle = null;
+    let wheelAngleDeg = 0; // -85 ~ +85 deg
+
+    function setSteerDeg(deg) {
+      wheelAngleDeg = Math.max(-85, Math.min(85, deg));
+      wheelEl.style.transform = `rotate(${wheelAngleDeg}deg)`;
+      if (truck) truck.steerAngle = (wheelAngleDeg * Math.PI) / 180;
+    }
+
+    function getPointerAngle(e) {
+      const rect = wheelEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      return (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+    }
+
+    wheelEl.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      wheelActivePointerId = e.pointerId;
+      wheelEl.setPointerCapture(e.pointerId);
+      lastPointerAngle = getPointerAngle(e);
+    });
+
+    wheelEl.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== wheelActivePointerId || lastPointerAngle === null) return;
+      const currentAngle = getPointerAngle(e);
+      let delta = currentAngle - lastPointerAngle;
+      if (delta > 180) delta -= 360;
+      if (delta < -180) delta += 360;
+      lastPointerAngle = currentAngle;
+      setSteerDeg(wheelAngleDeg + delta * 1.15);
+    });
+
+    function releaseWheel(e) {
+      if (e.pointerId === wheelActivePointerId) {
+        wheelActivePointerId = null;
+        lastPointerAngle = null;
+      }
+    }
+    wheelEl.addEventListener("pointerup", releaseWheel);
+    wheelEl.addEventListener("pointercancel", releaseWheel);
+
+    document.getElementById("btn-center").addEventListener("click", () => setSteerDeg(0));
+    document.getElementById("btn-reset").addEventListener("click", resetGame);
+
+    const racks = [
+      { x: 0, y: 0, w: 960, h: 16, type: "wall" },
+      { x: 0, y: 564, w: 960, h: 16, type: "wall" },
+      { x: 0, y: 0, w: 16, h: 580, type: "wall" },
+      { x: 944, y: 0, w: 16, h: 580, type: "wall" },
+      { x: 220, y: 120, w: 160, h: 55, type: "rack", label: "A-1 랙" },
+      { x: 220, y: 310, w: 160, h: 55, type: "rack", label: "A-2 랙" },
+      { x: 520, y: 16, w: 60, h: 250, type: "rack", label: "B-1 랙" },
+      { x: 520, y: 400, w: 60, h: 164, type: "rack", label: "B-2 랙" },
+      { x: 700, y: 190, w: 150, h: 55, type: "rack", label: "C-1 랙" }
+    ];
+
+    const cones = [
+      { x: 185, y: 450, r: 10 }, { x: 310, y: 490, r: 10 }, { x: 435, y: 440, r: 10 },
+      { x: 445, y: 180, r: 10 }, { x: 640, y: 120, r: 10 }, { x: 650, y: 340, r: 10 },
+      { x: 760, y: 420, r: 10 }, { x: 870, y: 310, r: 10 }
+    ];
+
+    const goalZone = { x: 810, y: 65, w: 100, h: 75 };
+    let truck, hits, elapsedTime, isCleared, hitCooldown;
+
+    function resetGame() {
+      truck = {
+        x: 110, y: 240, angle: 0, speed: 0, steerAngle: 0,
+        reach: 0, bodyLen: 52, frontLen: 14, width: 38, forkLen: 36
+      };
+      setSteerDeg(0);
+      hits = 0; elapsedTime = 0; isCleared = false; hitCooldown = 0;
+      clearBanner.style.display = "none";
+    }
+    resetGame();
+
+    function update(dt) {
+      if (isCleared) return;
+      elapsedTime += dt;
+      if (hitCooldown > 0) hitCooldown -= dt;
+
+      // 키보드 조향 시 핸들 UI도 동기화
+      if (wheelActivePointerId === null) {
+        if (keys["ArrowLeft"]) setSteerDeg(wheelAngleDeg - 150 * dt);
+        if (keys["ArrowRight"]) setSteerDeg(wheelAngleDeg + 150 * dt);
+      }
+
+      const goFwd = keys["ArrowUp"] || touchState.fwd;
+      const goRev = keys["ArrowDown"] || touchState.rev;
+      const reachOut = keys["KeyW"] || touchState.reachOut;
+      const reachIn = keys["KeyS"] || touchState.reachIn;
+
+      const accel = 180;
+      const maxSpeed = 120;
+      if (goFwd) truck.speed += accel * dt;
+      else if (goRev) truck.speed -= accel * dt;
+      else {
+        truck.speed *= 0.90;
+        if (Math.abs(truck.speed) < 1) truck.speed = 0;
+      }
+      truck.speed = Math.max(-maxSpeed * 0.75, Math.min(maxSpeed, truck.speed));
+
+      if (reachOut) truck.reach += 40 * dt;
+      if (reachIn) truck.reach -= 40 * dt;
+      truck.reach = Math.max(0, Math.min(28, truck.reach));
+
+      const wheelBase = truck.bodyLen - 6;
+      const angularVel = (truck.speed / wheelBase) * Math.tan(truck.steerAngle);
+      const nextAngle = truck.angle + angularVel * dt;
+      const forwardMove = truck.speed * Math.cos(truck.steerAngle * 0.65) * dt;
+      const nextX = truck.x + Math.cos(truck.angle) * forwardMove;
+      const nextY = truck.y + Math.sin(truck.angle) * forwardMove;
+
+      const old = { x: truck.x, y: truck.y, angle: truck.angle };
+      truck.x = nextX; truck.y = nextY; truck.angle = nextAngle;
+
+      if (checkCollisions()) {
+        truck.x = old.x; truck.y = old.y; truck.angle = old.angle;
+        truck.speed *= -0.45;
+        if (hitCooldown <= 0) { hits++; hitCooldown = 0.45; }
+      }
+
+      if (
+        truck.x > goalZone.x + 15 && truck.x < goalZone.x + goalZone.w - 15 &&
+        truck.y > goalZone.y + 15 && truck.y < goalZone.y + goalZone.h - 15 &&
+        Math.abs(truck.speed) < 15
+      ) {
+        isCleared = true;
+        clearBanner.style.display = "block";
+      }
+
+      uiSteer.textContent = `${Math.round(wheelAngleDeg)}°`;
+      uiReach.textContent = `${Math.round((truck.reach / 28) * 100)}%`;
+      uiSpeed.textContent = (truck.speed / 20).toFixed(1);
+      uiHits.textContent = hits;
+      uiTime.textContent = `${elapsedTime.toFixed(1)}s`;
+    }
+
+    function getTruckCorners() {
+      const cos = Math.cos(truck.angle), sin = Math.sin(truck.angle);
+      const hw = truck.width / 2, back = -truck.bodyLen;
+      const front = truck.frontLen + truck.forkLen + truck.reach;
+      return [
+        { x: back, y: -hw }, { x: front, y: -hw + 6 },
+        { x: front, y: hw - 6 }, { x: back, y: hw }
+      ].map(p => ({ x: truck.x + p.x * cos - p.y * sin, y: truck.y + p.x * sin + p.y * cos }));
+    }
+
+    function checkCollisions() {
+      const testPoints = [...getTruckCorners(), { x: truck.x, y: truck.y }];
+      for (const p of testPoints) {
+        for (const r of racks) {
+          if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return true;
+        }
+      }
+      for (const c of cones) {
+        const dx = c.x - truck.x, dy = c.y - truck.y;
+        const cos = Math.cos(-truck.angle), sin = Math.sin(-truck.angle);
+        const lx = dx * cos - dy * sin, ly = dx * sin + dy * cos;
+        if (
+          lx >= -truck.bodyLen - c.r && lx <= truck.frontLen + truck.forkLen + truck.reach + c.r &&
+          ly >= -truck.width / 2 - c.r && ly <= truck.width / 2 + c.r
+        ) return true;
+      }
+      return false;
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#363c48"; ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+      for (let y = 0; y < canvas.height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+
+      ctx.fillStyle = "rgba(56, 189, 248, 0.15)"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]); ctx.fillRect(45, 195, 120, 90); ctx.strokeRect(45, 195, 120, 90); ctx.setLineDash([]);
+      ctx.fillStyle = "#38bdf8"; ctx.font = "bold 12px sans-serif"; ctx.fillText("START", 82, 244);
+
+      ctx.fillStyle = "rgba(16, 185, 129, 0.2)"; ctx.strokeStyle = "#10b981"; ctx.lineWidth = 3;
+      ctx.setLineDash([8, 4]); ctx.fillRect(goalZone.x, goalZone.y, goalZone.w, goalZone.h); ctx.strokeRect(goalZone.x, goalZone.y, goalZone.w, goalZone.h); ctx.setLineDash([]);
+      ctx.fillStyle = "#10b981"; ctx.font = "bold 13px sans-serif"; ctx.fillText("GOAL (정지)", goalZone.x + 15, goalZone.y + 42);
+
+      for (const r of racks) {
+        if (r.type === "wall") { ctx.fillStyle = "#4b5563"; ctx.fillRect(r.x, r.y, r.w, r.h); }
+        else {
+          ctx.fillStyle = "#1e3a8a"; ctx.strokeStyle = "#fb923c"; ctx.lineWidth = 3;
+          ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeRect(r.x, r.y, r.w, r.h);
+          ctx.fillStyle = "#e0f2fe"; ctx.font = "bold 12px sans-serif";
+          ctx.fillText(r.label, r.x + r.w / 2 - 20, r.y + r.h / 2 + 4);
+        }
+      }
+
+      for (const c of cones) {
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fillStyle = "#f97316"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#fff7ed"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(c.x, c.y, 4, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+      }
+
+      ctx.save();
+      ctx.translate(truck.x, truck.y);
+      ctx.rotate(truck.angle);
+      const hw = truck.width / 2, isHitFlash = hitCooldown > 0.25;
+
+      ctx.fillStyle = "#374151";
+      ctx.fillRect(0, -hw, truck.frontLen + 14, 7);
+      ctx.fillRect(0, hw - 7, truck.frontLen + 14, 7);
+
+      ctx.fillStyle = "#94a3b8"; ctx.fillRect(truck.reach, -13, 6, 26);
+      ctx.fillStyle = "#e2e8f0"; ctx.fillRect(truck.reach + 6, -11, truck.forkLen, 5); ctx.fillRect(truck.reach + 6, 6, truck.forkLen, 5);
+
+      ctx.fillStyle = isHitFlash ? "#ef4444" : "#eab308"; ctx.strokeStyle = "#1f2937"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(-truck.bodyLen, -hw, truck.bodyLen, truck.width, 6); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = "#1f2937"; ctx.fillRect(-truck.bodyLen + 8, -hw + 6, 26, truck.width - 12);
+
+      ctx.save();
+      ctx.translate(-truck.bodyLen + 6, 0); ctx.rotate(truck.steerAngle);
+      ctx.fillStyle = "#0f172a"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.5;
+      ctx.fillRect(-8, -4, 16, 8); ctx.strokeRect(-8, -4, 16, 8);
+      ctx.restore();
+
+      ctx.fillStyle = "#111827";
+      ctx.beginPath(); ctx.moveTo(-6, -5); ctx.lineTo(2, 0); ctx.lineTo(-6, 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>리치 지게차 2D 시험코스 시뮬레이터 (3회전 핸들 · 레버)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
