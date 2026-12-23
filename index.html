@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>리치 지게차 2D 시험코스 시뮬레이터 (3회전 핸들 · 레버)</title>
+  <title>리치 지게차 2D 시험코스 시뮬레이터 (3회전·180° 핸들 · 레버)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
@@ -268,7 +268,7 @@
 <body>
 
   <div class="header">
-    <h1>🚜 리치 지게차 2D 시험코스 (3회전 핸들 · 레버)</h1>
+    <h1>🚜 리치 지게차 2D 시험코스 (1바퀴≈60° · 3회전=180°)</h1>
     <div class="hud">
       <span>핸들: <b id="ui-turns">0.00회전</b></span>
       <span>좌측조향: <b id="ui-steer">0°</b></span>
@@ -289,7 +289,7 @@
       <div id="steering-wheel" class="wheel" aria-label="가상 핸들">
         <div class="wheel-marker"></div>
       </div>
-      <div class="wheel-label">핸들 드래그 (최대 ±3회전 고정)</div>
+      <div class="wheel-label">핸들 드래그 (1바퀴≈60°, ±3회전=±180°)</div>
     </div>
 
     <div class="lever-box">
@@ -306,8 +306,8 @@
 
     <div class="center-pad">
       <div class="fine-row">
-        <button id="btn-turn-l" class="pad-btn" type="button">좌 -0.25회전</button>
-        <button id="btn-turn-r" class="pad-btn" type="button">우 +0.25회전</button>
+        <button id="btn-turn-l" class="pad-btn" type="button">좌 -0.5회전</button>
+        <button id="btn-turn-r" class="pad-btn" type="button">우 +0.5회전</button>
       </div>
       <div class="reach-row">
         <button id="btn-reach-out" class="pad-btn" type="button">리치 전진 (W)</button>
@@ -322,7 +322,7 @@
   </div>
 
   <div class="pc-hint">
-    PC 키보드: ↑/↓(레버 미세 조작), ←/→(핸들 미세 회전), W/S(리치), C(정렬), R(리셋)
+    PC 키보드: ↑/↓(레버), ←/→(핸들 회전), W/S(리치), C(정렬), R(리셋)
   </div>
 
   <script>
@@ -338,14 +338,20 @@
     const uiLever = document.getElementById("ui-lever");
     const clearBanner = document.getElementById("clear-banner");
 
+    // 1바퀴(360°)당 약 60° 조향 → 3바퀴(1080°) = 180° (제자리 선회 영역)
     const MAX_TURNS = 3.0;
-    const MAX_STEER_DEG = 88;
-    const STEER_DRAG_SENSITIVITY = 0.35;
+    const DEG_PER_WHEEL_TURN = 60;
+    const MAX_STEER_DEG = MAX_TURNS * DEG_PER_WHEEL_TURN; // 180°
+
+    // 묵직한 핸들 감각: 드래그 입력을 목표각에 넣고 댐핑(관성)으로 따라오게 함
+    const WHEEL_DRAG_WEIGHT = 0.72;
+    const WHEEL_FOLLOW_RATE = 11.5;
 
     const keys = {};
     const touchState = { reachOut: false, reachIn: false };
 
-    let wheelDeg = 0;
+    let wheelDeg = 0;          // 실제 표시/물리 핸들 각도 (-1080 ~ +1080)
+    let targetWheelDeg = 0;    // 손가락/키보드로 감은 목표 각도
     let leverValue = 0;
     let leverActivePointerId = null;
     let casterAngle = 0;
@@ -355,7 +361,7 @@
       keys[e.code] = true;
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
       if (e.code === "KeyR") resetGame();
-      if (e.code === "KeyC") setWheelDeg(0);
+      if (e.code === "KeyC") setTargetWheelDeg(0);
     });
     window.addEventListener("keyup", (e) => (keys[e.code] = false));
 
@@ -375,16 +381,24 @@
     let wheelActivePointerId = null;
     let lastPointerAngle = null;
 
-    function getSteerRadFromWheel() {
-      const ratio = wheelDeg / (MAX_TURNS * 360);
-      return (ratio * MAX_STEER_DEG * Math.PI) / 180;
+    function getSteerRadFromWheelDeg(deg) {
+      const turns = deg / 360;
+      const steerDeg = turns * DEG_PER_WHEEL_TURN;
+      return (steerDeg * Math.PI) / 180;
     }
 
-    function setWheelDeg(deg) {
+    function setTargetWheelDeg(deg, snap = false) {
       const limit = MAX_TURNS * 360;
-      wheelDeg = Math.max(-limit, Math.min(limit, deg));
+      targetWheelDeg = Math.max(-limit, Math.min(limit, deg));
+      if (snap) {
+        wheelDeg = targetWheelDeg;
+        applyWheelVisualAndPhysics();
+      }
+    }
+
+    function applyWheelVisualAndPhysics() {
       wheelEl.style.transform = `rotate(${wheelDeg}deg)`;
-      if (truck) truck.steerAngle = getSteerRadFromWheel();
+      if (truck) truck.steerAngle = getSteerRadFromWheelDeg(wheelDeg);
     }
 
     function getPointerAngle(e) {
@@ -408,7 +422,10 @@
       if (delta > 180) delta -= 360;
       if (delta < -180) delta += 360;
       lastPointerAngle = currentAngle;
-      setWheelDeg(wheelDeg + delta * STEER_DRAG_SENSITIVITY);
+
+      // 빠르게 확 꺾어도 과도한 튐을 억제하는 소프트 캡
+      const cappedDelta = Math.max(-36, Math.min(36, delta));
+      setTargetWheelDeg(targetWheelDeg + cappedDelta * WHEEL_DRAG_WEIGHT);
     });
 
     function releaseWheel(e) {
@@ -420,9 +437,9 @@
     wheelEl.addEventListener("pointerup", releaseWheel);
     wheelEl.addEventListener("pointercancel", releaseWheel);
 
-    document.getElementById("btn-turn-l").addEventListener("click", () => setWheelDeg(wheelDeg - 90));
-    document.getElementById("btn-turn-r").addEventListener("click", () => setWheelDeg(wheelDeg + 90));
-    document.getElementById("btn-center").addEventListener("click", () => setWheelDeg(0));
+    document.getElementById("btn-turn-l").addEventListener("click", () => setTargetWheelDeg(targetWheelDeg - 180));
+    document.getElementById("btn-turn-r").addEventListener("click", () => setTargetWheelDeg(targetWheelDeg + 180));
+    document.getElementById("btn-center").addEventListener("click", () => setTargetWheelDeg(0));
     document.getElementById("btn-reset").addEventListener("click", resetGame);
 
     const leverTrack = document.getElementById("lever-track");
@@ -497,7 +514,7 @@
         reach: 0, bodyLen: 52, frontLen: 14, width: 38, forkLen: 36
       };
       casterAngle = 0;
-      setWheelDeg(0);
+      setTargetWheelDeg(0, true);
       setLeverValue(0);
       hits = 0; elapsedTime = 0; isCleared = false; hitCooldown = 0;
       clearBanner.style.display = "none";
@@ -510,9 +527,14 @@
       if (hitCooldown > 0) hitCooldown -= dt;
 
       if (wheelActivePointerId === null) {
-        if (keys["ArrowLeft"]) setWheelDeg(wheelDeg - 140 * dt);
-        if (keys["ArrowRight"]) setWheelDeg(wheelDeg + 140 * dt);
+        if (keys["ArrowLeft"]) setTargetWheelDeg(targetWheelDeg - 230 * dt);
+        if (keys["ArrowRight"]) setTargetWheelDeg(targetWheelDeg + 230 * dt);
       }
+
+      // 핸들 댐핑 반영(무거운 느낌)
+      wheelDeg += (targetWheelDeg - wheelDeg) * Math.min(1, WHEEL_FOLLOW_RATE * dt);
+      applyWheelVisualAndPhysics();
+
       if (leverActivePointerId === null) {
         if (keys["ArrowUp"]) setLeverValue(leverValue + 1.2 * dt);
         else if (keys["ArrowDown"]) setLeverValue(leverValue - 1.2 * dt);
@@ -530,20 +552,23 @@
       if (touchState.reachIn || keys["KeyS"]) truck.reach -= 28 * dt;
       truck.reach = Math.max(0, Math.min(28, truck.reach));
 
+      // 조향각 180°(3회전)에 가까워질수록 제자리 선회(피벗) 비율 극대화
       const wheelBase = truck.bodyLen - 4;
-      const turnRatio = Math.abs(wheelDeg) / (MAX_TURNS * 360);
-      const steerFactor = 0.58;
-      const angularVel = (truck.speed / wheelBase) * Math.tan(truck.steerAngle) * steerFactor;
+      const turnRatio = Math.min(1, Math.abs(wheelDeg) / (MAX_TURNS * 360));
+      const steerRad = truck.steerAngle;
+      const sinSteer = Math.sin(steerRad);
+      const cosSteer = Math.cos(steerRad);
 
-      const pivotBlend = Math.pow(turnRatio, 2.2);
-      const forwardMove = truck.speed * (1 - 0.65 * pivotBlend) * dt;
-      const pivotSpin = shapedThrottle * Math.sign(wheelDeg || 1) * pivotBlend * 0.85 * dt;
+      const angularVel = (truck.speed / wheelBase) * sinSteer * 0.72;
+      const pivotBlend = Math.pow(turnRatio, 1.85);
+      const forwardMove = truck.speed * (0.28 + 0.72 * Math.abs(cosSteer)) * (1 - 0.78 * pivotBlend) * dt;
+      const pivotSpin = shapedThrottle * Math.sign(wheelDeg || 1) * pivotBlend * 1.45 * dt;
 
       const nextAngle = truck.angle + angularVel * dt + pivotSpin;
       const nextX = truck.x + Math.cos(truck.angle) * forwardMove;
       const nextY = truck.y + Math.sin(truck.angle) * forwardMove;
 
-      const casterTarget = truck.steerAngle * 0.35 + (angularVel * 0.25);
+      const casterTarget = steerRad * 0.4 + angularVel * 0.25;
       casterAngle += (casterTarget - casterAngle) * Math.min(1, 5.5 * dt);
 
       const old = { x: truck.x, y: truck.y, angle: truck.angle };
@@ -566,8 +591,9 @@
       }
 
       const turns = wheelDeg / 360;
+      const steerDegDisplay = Math.round(turns * DEG_PER_WHEEL_TURN);
       uiTurns.textContent = `${turns >= 0 ? "+" : ""}${turns.toFixed(2)}회전`;
-      uiSteer.textContent = `${Math.round((truck.steerAngle * 180) / Math.PI)}°`;
+      uiSteer.textContent = `${steerDegDisplay}°`;
       uiReach.textContent = `${Math.round((truck.reach / 28) * 100)}%`;
       uiSpeed.textContent = (truck.speed / 12).toFixed(1);
       uiHits.textContent = hits;
@@ -650,6 +676,7 @@
 
       ctx.fillStyle = "#1f2937"; ctx.fillRect(-truck.bodyLen + 8, -hw + 6, 26, truck.width - 12);
 
+      // 좌측 후륜(조향륜)
       ctx.save();
       ctx.translate(-truck.bodyLen + 8, -hw + 3);
       ctx.rotate(truck.steerAngle);
@@ -657,6 +684,7 @@
       ctx.fillRect(-7, -3.5, 14, 7); ctx.strokeRect(-7, -3.5, 14, 7);
       ctx.restore();
 
+      // 우측 후륜(캐스터 추종륜)
       ctx.save();
       ctx.translate(-truck.bodyLen + 8, hw - 3);
       ctx.rotate(casterAngle);
